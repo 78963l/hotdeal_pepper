@@ -211,8 +211,12 @@ def _ai_reason(it, n: int, got: list) -> str:
     return ""
 
 
+_last_price_ask = 0.0   # 마지막 본폰 가격 확인(답 받은) 시각
+
+
 def precheck_prices(api, pool: list) -> "Scored | None":
     """점수 상위 후보들의 가격을 본폰 앱으로 차례로 받아 보고, 가장 싸진(할인율 큰) 상품을 고른다."""
+    global _last_price_ask
     got = []
     for c in pool:
         it = c.item
@@ -228,6 +232,10 @@ def precheck_prices(api, pool: list) -> "Scored | None":
             ts = None
             log(f"가격 비교 후보(최근 가격 재사용): {it.name}")
         else:
+            gap = cfg.price_push_gap_sec - (time.time() - _last_price_ask)
+            if gap > 0:                              # 본폰이 앞 알림을 처리할 시간을 줌
+                log(f"본폰 알림 간격 {int(gap)}초 대기")
+                time.sleep(gap)
             log(f"가격 비교 후보: {it.name}")
             try:
                 log(f"토스 앱 가격보기 푸시 {'전송' if sharelink.send_price_push(it.taca_item_id) else '실패'}")
@@ -240,6 +248,7 @@ def precheck_prices(api, pool: list) -> "Scored | None":
                 log(f"Slack 오류: {e}")
                 p = None
             ts = slack.last_ts
+            _last_price_ask = time.time()
             if not p:
                 continue
             (sale, orig), unit = p, slack.last_unit
