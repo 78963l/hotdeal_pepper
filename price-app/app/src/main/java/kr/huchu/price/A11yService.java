@@ -39,11 +39,9 @@ public class A11yService extends AccessibilityService {
      *   그동안 토스 화면이 한 번이라도 보이면 알림창은 건드리지 않는다.
      * - 열기 요청 자체가 실패했거나 10초 동안 토스가 전혀 안 떴을 때만 알림창에서 눌러 본다.
      */
-    void afterPush(boolean opened) { afterPush(opened, false); }
-
-    void afterPush(boolean opened, boolean retried) {
+    void afterPush(boolean opened) {
         openedAt = System.currentTimeMillis();
-        dumped = false;   // (토스 홈 감지 후 다시 열기는 상품 화면을 홈으로 착각해 무한 반복돼서 뺌)
+        dumped = false;
         if (!opened) { h.postDelayed(this::fallbackToShade, 300); return; }
         h.postDelayed(() -> {
             if (tossSeenAt >= openedAt || isTossFront()) return;     // 토스가 떴음 → 정상
@@ -51,18 +49,6 @@ public class A11yService extends AccessibilityService {
             State.log("10초 동안 토스가 안 떠서 알림창에서 찾아볼게요");
             fallbackToShade();
         }, 10_000);
-    }
-
-    /** 토스가 앞에서 사라질 때까지 뒤로가기(최대 8번, '한 번 더 누르면 종료' 포함), 그다음 같은 푸시를 다시 연다. */
-    private void closeTossThenReopen(int tries) {
-        if (!isTossFront()) {
-            State.log("토스 닫힘 → 푸시 다시 열기");
-            h.postDelayed(() -> NotifService.open(this, State.lastOpened, true), 1_000);
-            return;
-        }
-        if (tries >= 8) { State.log("토스가 안 닫혀요. 이번 가격은 건너뜀"); performGlobalAction(GLOBAL_ACTION_HOME); return; }
-        performGlobalAction(GLOBAL_ACTION_BACK);
-        h.postDelayed(() -> closeTossThenReopen(tries + 1), 500);
     }
 
     private boolean isTossFront() {

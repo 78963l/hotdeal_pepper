@@ -56,12 +56,8 @@ public class NotifService extends NotificationListenerService {
     }
 
     /** 토스 푸시를 열고 가격 읽기를 시작한다. */
-    static void open(Context c, PendingIntent pi) { open(c, pi, false); }
-
-    /** retry=true 는 토스 홈으로 열려서 토스를 닫은 뒤 같은 푸시를 다시 여는 경우. */
-    static void open(Context c, PendingIntent pi, boolean retry) {
+    static void open(Context c, PendingIntent pi) {
         State.awaitingUntil = System.currentTimeMillis() + 150_000;
-        State.lastOpened = pi;
         boolean opened = false;
         try {
             if (pi != null) {
@@ -76,6 +72,6 @@ public class NotifService extends NotificationListenerService {
         } catch (PendingIntent.CanceledException e) {
             State.log("푸시 열기 실패: " + e.getMessage());
         }
-        if (A11yService.instance != null) A11yService.instance.afterPush(opened, retry);
+        if (A11yService.instance != null) A11yService.instance.afterPush(opened);
     }
 }
