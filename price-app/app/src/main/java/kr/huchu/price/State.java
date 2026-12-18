@@ -20,6 +20,8 @@ final class State {
     static Runnable onLog;
 
     static volatile android.app.PendingIntent pendingIntent;   // 확인 대기 중인 토스 푸시
+    static volatile android.app.PendingIntent lastOpened;      // 마지막으로 연 토스 푸시 (홈으로 열렸을 때 다시 열기용)
+    static volatile long productSeenAt = 0;                    // 토스 상품 화면(상품명)을 마지막으로 본 시각
     static volatile String pendingTitle = "";
     static boolean auto(Context c) { return prefs(c).getBoolean("auto", false); }
     static void setAuto(Context c, boolean v) { prefs(c).edit().putBoolean("auto", v).apply(); log(v ? "🤖 자동 모드 켬" : "🙋 확인 모드 (자동 끔)"); }

@@ -38,15 +38,37 @@ public class A11yService extends AccessibilityService {
      *   그동안 토스 화면이 한 번이라도 보이면 알림창은 건드리지 않는다.
      * - 열기 요청 자체가 실패했거나 10초 동안 토스가 전혀 안 떴을 때만 알림창에서 눌러 본다.
      */
-    void afterPush(boolean opened) {
+    void afterPush(boolean opened) { afterPush(opened, false); }
+
+    void afterPush(boolean opened, boolean retried) {
         openedAt = System.currentTimeMillis();
         if (!opened) { h.postDelayed(this::fallbackToShade, 300); return; }
+        // 토스가 이미 켜져 있으면(토스뱅크 화면 등) 푸시가 상품 대신 토스 홈으로 열릴 때가 있다.
+        // 8초 안에 상품 화면이 안 나오고 토스만 떠 있으면, 토스를 뒤로가기로 완전히 닫고 같은 푸시를 한 번 더 연다.
+        if (!retried) h.postDelayed(() -> {
+            if (System.currentTimeMillis() > State.awaitingUntil) return;   // 이미 가격을 읽음
+            if (State.productSeenAt >= openedAt || !isTossFront()) return;
+            State.log("토스 홈으로 열렸어요 → 토스를 닫고 다시 열게요");
+            closeTossThenReopen(0);
+        }, 8_000);
         h.postDelayed(() -> {
             if (tossSeenAt >= openedAt || isTossFront()) return;     // 토스가 떴음 → 정상
             if (System.currentTimeMillis() > State.awaitingUntil) return;
             State.log("10초 동안 토스가 안 떠서 알림창에서 찾아볼게요");
             fallbackToShade();
         }, 10_000);
+    }
+
+    /** 토스가 앞에서 사라질 때까지 뒤로가기(최대 8번, '한 번 더 누르면 종료' 포함), 그다음 같은 푸시를 다시 연다. */
+    private void closeTossThenReopen(int tries) {
+        if (!isTossFront()) {
+            State.log("토스 닫힘 → 푸시 다시 열기");
+            h.postDelayed(() -> NotifService.open(this, State.lastOpened, true), 1_000);
+            return;
+        }
+        if (tries >= 8) { State.log("토스가 안 닫혀요. 이번 가격은 건너뜀"); performGlobalAction(GLOBAL_ACTION_HOME); return; }
+        performGlobalAction(GLOBAL_ACTION_BACK);
+        h.postDelayed(() -> closeTossThenReopen(tries + 1), 500);
     }
 
     private boolean isTossFront() {
@@ -113,6 +135,7 @@ public class A11yService extends AccessibilityService {
             if (orig == null && x.desc.startsWith("원가")) { try { orig = num(x.desc); origY = x.r.top; } catch (Exception ignored) { } }
         }
         if (name == null) return;                                   // 아직 상품 화면 아님 (인증 중 등)
+        State.productSeenAt = System.currentTimeMillis();
         for (N x : ns) {                                            // 판매가: 원가 아래쪽 첫 '0,000원' (원가 라벨이 아닌 것)
             Matcher m = WON.matcher(x.text);
             if (!m.matches() || x.desc.startsWith("원가")) continue;
