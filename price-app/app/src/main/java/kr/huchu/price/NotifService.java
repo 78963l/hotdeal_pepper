@@ -73,5 +73,6 @@ public class NotifService extends NotificationListenerService {
             State.log("푸시 열기 실패: " + e.getMessage());
         }
         if (A11yService.instance != null) A11yService.instance.afterPush(opened);
+        else State.log("⚠️ 접근성 서비스가 실제로 연결돼 있지 않아 가격을 못 읽어요. 접근성에서 후추 가격봇을 껐다 다시 켜 주세요");
     }
 }

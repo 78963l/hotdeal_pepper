@@ -184,11 +184,8 @@ public class MainActivity extends Activity {
         return listeners != null && listeners.contains(new ComponentName(this, NotifService.class).flattenToString());
     }
 
-    private boolean hasA11y() {
-        if (A11yService.instance != null) return true;
-        String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        return s != null && s.contains(new ComponentName(this, A11yService.class).flattenToString());
-    }
+    /** 설정에서 켜져 있는 것만이 아니라, 서비스가 실제로 연결돼 있어야 켜짐으로 본다 (앱 업데이트 뒤 설정만 켜져 있고 안 도는 경우가 있음) */
+    private boolean hasA11y() { return A11yService.instance != null; }
 
     private boolean hasBattery() {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
