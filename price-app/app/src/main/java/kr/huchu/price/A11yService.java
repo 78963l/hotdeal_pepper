@@ -43,12 +43,25 @@ public class A11yService extends AccessibilityService {
         openedAt = System.currentTimeMillis();
         dumped = false;
         if (!opened) { h.postDelayed(this::fallbackToShade, 300); return; }
+        h.postDelayed(this::checkStuck, 8_000);   // 8초 뒤에도 가격을 못 읽었으면 지금 화면 상태를 로그로 남김
         h.postDelayed(() -> {
             if (tossSeenAt >= openedAt || isTossFront()) return;     // 토스가 떴음 → 정상
             if (System.currentTimeMillis() > State.awaitingUntil) return;
             State.log("10초 동안 토스가 안 떠서 알림창에서 찾아볼게요");
             fallbackToShade();
         }, 10_000);
+    }
+
+    /** 이벤트가 더 안 와도 8초 시점에 한 번 직접 화면을 확인한다. */
+    private void checkStuck() {
+        if (System.currentTimeMillis() > State.awaitingUntil) return;   // 이미 읽음
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        String pkg = root == null || root.getPackageName() == null ? "(화면 못 읽음)" : root.getPackageName().toString();
+        if (!NotifService.TOSS.equals(pkg)) { State.log("8초째 가격 못 읽음 · 지금 앞 화면: " + pkg); return; }
+        State.log("8초째 가격 못 읽음 · 토스 화면 직접 확인");
+        dumped = false;
+        openedAt = 0;          // 아래 scan 에서 바로 화면 글자를 남기도록
+        scan();
     }
 
     private boolean isTossFront() {
