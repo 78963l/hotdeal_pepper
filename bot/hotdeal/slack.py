@@ -52,8 +52,8 @@ def parse_price(text: str) -> tuple[int, int | None] | None:
     if len(nums) == 1:
         return nums[0], None
     sale, orig = min(nums[:2]), max(nums[:2])     # 순서 상관없이: 작은 값 = 할인가, 큰 값 = 정가
-    if orig == sale or orig > sale * 10:          # 같거나 터무니없으면 다시 묻기
-        return None
+    if orig == sale or orig > sale * 10:          # 정가가 같거나 터무니없으면(90%↑ 할인) 판매가만 쓴다
+        return sale, None
     return sale, orig
 
 
