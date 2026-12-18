@@ -1,6 +1,7 @@
 """SQLite: 발급한 링크 캐시, 게시 기록."""
 from __future__ import annotations
 
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -13,6 +14,9 @@ CREATE TABLE IF NOT EXISTS links (taca_item_id INTEGER PRIMARY KEY, short_url TE
 CREATE TABLE IF NOT EXISTS posts (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, kind TEXT,
   taca_item_id INTEGER, name TEXT, url TEXT, spice INTEGER, status TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS price_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, taca_item_id INTEGER, at TEXT, price INTEGER, original_price INTEGER);
+CREATE INDEX IF NOT EXISTS ix_price_history ON price_history(taca_item_id, at);
 """
 
 
@@ -51,6 +55,39 @@ def recently_posted(con, tid: int) -> bool:
                        (tid, since)).fetchone() is not None
 
 
+_UNIT = re.compile(r"\s*[\d.,]+\s*(개입|개|입|팩|봉|병|캔|박스|box|세트|매|롤|장|구|족|ea|g|kg|ml|l|mL|L|L|매입)\b", re.I)
+
+
+def product_key(name: str | None) -> str:
+    """용량·개수만 다른 같은 상품을 하나로 묶는 키.
+    '페스츄리 바비큐 오징어, 200g, 3개' 와 '…, 200g, 4개' → '페스츄리바비큐오징어'"""
+    if not name:
+        return ""
+    base = name.split(",")[0]                      # 토스 상품명은 '이름, 용량, 개수' 형태
+    base = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", base)   # (대용량) [특가] 같은 괄호
+    base = _UNIT.sub(" ", base)
+    base = re.sub(r"(?<![a-zA-Z])[xX×*](?![a-zA-Z])", " ", base)   # 120g x 5 의 x
+    return re.sub(r"[^0-9a-zA-Z가-힣]", "", base).lower()
+
+
+def posted_keys(con, days: int) -> dict[str, int]:
+    """최근 N일 동안 실제로 올린 상품 키별 횟수 (변형 상품 포함)."""
+    since = (now() - timedelta(days=days)).isoformat()
+    out: dict[str, int] = {}
+    for r in con.execute("SELECT name FROM posts WHERE at>=? AND status IN ('sent','repost') "
+                         "AND kind IN ('deal','midnight','manual','repost')", (since,)):
+        k = product_key(r["name"])
+        if k:
+            out[k] = out.get(k, 0) + 1
+    return out
+
+
+def failed_today(con, tid: int) -> int:
+    day = now().strftime("%Y-%m-%d")
+    return con.execute("SELECT COUNT(*) FROM posts WHERE taca_item_id=? AND substr(at,1,10)=? AND status='failed'",
+                       (tid, day)).fetchone()[0]
+
+
 def log_post(con, kind, tid, name, url, spice, status, note="",
              price=None, original_price=None, discount_rate=None, price_source="none") -> None:
     con.execute("INSERT INTO posts(at,kind,taca_item_id,name,url,spice,status,note,price,original_price,discount_rate,price_source)"
@@ -59,10 +96,14 @@ def log_post(con, kind, tid, name, url, spice, status, note="",
                  price, original_price, discount_rate, price_source))
 
 
-def posted_today(con, tid: int) -> bool:
+def posted_today(con, tid: int, name: str | None = None) -> bool:
     day = now().strftime("%Y-%m-%d")
-    return con.execute("SELECT 1 FROM posts WHERE taca_item_id=? AND substr(at,1,10)=? AND status='sent'",
-                       (tid, day)).fetchone() is not None
+    if con.execute("SELECT 1 FROM posts WHERE taca_item_id=? AND substr(at,1,10)=? AND status='sent'",
+                   (tid, day)).fetchone():
+        return True
+    k = product_key(name)                          # 개수만 다른 같은 상품도 오늘 올렸으면 막음
+    return bool(k) and any(product_key(r["name"]) == k for r in con.execute(
+        "SELECT name FROM posts WHERE substr(at,1,10)=? AND status='sent'", (day,)))
 
 
 def sent_today(con, kind: str | None = None) -> list[sqlite3.Row]:
@@ -78,3 +119,17 @@ def sent_today(con, kind: str | None = None) -> list[sqlite3.Row]:
 def last_sent_at(con) -> datetime | None:
     r = con.execute("SELECT at FROM posts WHERE status='sent' AND kind='deal' ORDER BY at DESC LIMIT 1").fetchone()
     return datetime.fromisoformat(r["at"]) if r else None
+
+
+def add_price(con, tid: int, price: int, original_price: int | None) -> None:
+    """본폰 앱(또는 수동)으로 확인한 가격을 기록. 7·14·30일 최저가 계산에 쓴다."""
+    con.execute("INSERT INTO price_history(taca_item_id, at, price, original_price) VALUES(?,?,?,?)",
+                (tid, now().isoformat(), price, original_price))
+
+
+def history_low(con, tid: int, days: int) -> tuple[int | None, int, str | None]:
+    """최근 N일 기록의 (최저가, 기록 수, 가장 오래된 기록 시각)."""
+    since = (now() - timedelta(days=days)).isoformat()
+    r = con.execute("SELECT MIN(price) AS lo, COUNT(*) AS n, MIN(at) AS first FROM price_history "
+                    "WHERE taca_item_id=? AND at>=?", (tid, since)).fetchone()
+    return r["lo"], r["n"], r["first"]

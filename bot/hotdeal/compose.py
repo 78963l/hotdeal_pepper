@@ -40,6 +40,9 @@ def product_post(sc: Scored, memo: str = "") -> str:
             lines.append(f"└ 💰 평소가 {_about(it.original_price)}")
         rate = f" ({it.discount_rate}%↓)" if it.discount_rate else ""
         lines.append(f"└ {chili} 핫딜가 {_won(it.price)}{rate}")
+        why = getattr(it, "ai_reason", "") or (getattr(it, "low_label", "") or ("30일 최저가" if it.lowest_30d else "")).replace("📉 ", "")
+        if why:
+            lines.append(f"└ 🤖 AI 분석 · {why}")
         if deal_ends_today(it):
             lines.append("└ ⏳ 오늘 자정 마감")
     else:                                             # 인증 전: 신호 형식

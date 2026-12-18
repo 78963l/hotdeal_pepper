@@ -53,16 +53,23 @@ class Cfg:
     slack_bot_name: str = os.getenv("SLACK_BOT_NAME", "duri")
     slack_min_spice: int = _i("SLACK_MIN_SPICE", 3)   # 이 등급 이상만 가격을 물어봄
     slack_wait_min: int = _i("SLACK_WAIT_MINUTES", 7)
+    precheck_n: int = _i("PRICE_PRECHECK", 3)            # 가격을 먼저 확인해 볼 후보 수
+    precheck_wait_min: int = _i("PRICE_PRECHECK_WAIT", 3)  # 후보 하나당 가격 답장 대기(분)
 
     # 발송 규칙
-    quiet_start: int = _i("QUIET_START_HOUR", 2)    # 02시부터
+    quiet_start: int = _i("QUIET_START_HOUR", 0)    # 00시(자정)부터
     quiet_end: int = _i("QUIET_END_HOUR", 7)        # 07시까지 쉼
-    max_posts_per_day: int = _i("MAX_POSTS_PER_DAY", 30)
-    min_gap_min: int = _i("MIN_GAP_MINUTES", 20)
-    max_gap_min: int = _i("MAX_GAP_MINUTES", 35)
-    delay_min: int = _i("POST_DELAY_MIN", 1)        # 후보 확정 후 랜덤 대기(분)
-    delay_max: int = _i("POST_DELAY_MAX", 5)
-    repost_days: int = _i("REPOST_DAYS", 2)         # 같은 상품 재게시 금지 기간
+    max_posts_per_day: int = _i("MAX_POSTS_PER_DAY", 60)
+    min_gap_min: int = _i("MIN_GAP_MINUTES", 10)
+    max_gap_min: int = _i("MAX_GAP_MINUTES", 18)
+    delay_min: int = _i("POST_DELAY_MIN", 0)        # 후보 확정 후 랜덤 대기(분)
+    delay_max: int = _i("POST_DELAY_MAX", 2)
+    repost_days: int = _i("REPOST_DAYS", 2)         # 같은 상품(개수·용량 다른 것 포함) 재게시 금지 기간
+    repeat_window_days: int = _i("REPEAT_WINDOW_DAYS", 30)  # 이 기간에 올린 횟수만큼 감점
+    repeat_penalty: int = _i("REPEAT_PENALTY", 12)  # 1회당 감점
+    pick_top_n: int = _i("PICK_TOP_N", 4)           # 상위 N개 중 랜덤으로 골라 매번 같은 1등만 나오지 않게
+    pick_margin: int = _i("PICK_MARGIN", 15)        # 1등과 점수 차이가 이 안쪽인 후보만 랜덤 대상
+    max_fail_per_day: int = _i("MAX_FAIL_PER_DAY", 2)  # 전송 실패가 이만큼 쌓인 상품은 오늘 제외
 
     # 필터
     min_rating: float = 4.6

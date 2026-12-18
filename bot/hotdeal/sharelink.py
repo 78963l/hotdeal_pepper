@@ -55,6 +55,8 @@ class Item:
     cat_rank: Optional[tuple] = None      # (카테고리명, 순위)
     remaining: Optional[int] = None
     unit_text: str = ""                   # 1팩당 690원
+    low_label: str = ""                   # 📉 최근 14일 중 최저가 (직접 쌓은 가격 기록 기준)
+    ai_reason: str = ""                   # 🤖 AI 분석 한 줄 (왜 골랐는지)
 
 
 def _req(url: str, *, method="GET", data: bytes | None = None, headers: dict | None = None, timeout=20) -> dict:
