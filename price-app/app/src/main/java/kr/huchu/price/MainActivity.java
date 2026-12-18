@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.PowerManager;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.TypedValue;
@@ -19,7 +21,7 @@ import android.widget.TextView;
 
 public class MainActivity extends Activity {
     private static final int GREEN = 0xFF2E7D32, RED = 0xFFC62828, CARD = 0xFF1E1E1E, LINE = 0xFF333333;
-    private TextView status, log, chipNotif, chipA11y, chipSlack;
+    private TextView status, log, chipNotif, chipA11y, chipBattery, chipSlack;
     private Button power;
     private Switch auto;
 
@@ -52,7 +54,7 @@ public class MainActivity extends Activity {
     /** 상태 칩: 켜져 있으면 초록, 꺼져 있으면 빨강. 누르면 해당 설정으로 */
     private TextView chip(View.OnClickListener l) {
         TextView t = new TextView(this);
-        t.setTextSize(15);
+        t.setTextSize(14);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
@@ -94,11 +96,12 @@ public class MainActivity extends Activity {
         // 알림 / 접근성 / Slack 상태 칩
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
-        chipNotif = chip(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
-        chipA11y = chip(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        chipNotif = chip(v -> openNotifAccess());
+        chipA11y = chip(v -> openA11y());
+        chipBattery = chip(v -> openBattery());
         chipSlack = chip(v -> State.log(State.cfg(this, "SLACK_BOT_TOKEN").isEmpty()
                 ? "Slack 토큰이 없어요. PC에서 slack.env 넣고 다시 빌드해 주세요" : "Slack 토큰 들어 있어요"));
-        TextView[] cs = { chipNotif, chipA11y, chipSlack };
+        TextView[] cs = { chipNotif, chipA11y, chipBattery, chipSlack };
         for (int i = 0; i < cs.length; i++) {
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1f);
             if (i > 0) cp.leftMargin = dp(8);
@@ -114,6 +117,7 @@ public class MainActivity extends Activity {
         power.setAllCaps(false);
         power.setOnClickListener(v -> {
             boolean on = !State.running(this);
+            if (on && openFirstMissing()) return;      // 권한이 빠져 있으면 실행 대신 그 설정부터 연다
             State.setRunning(this, on);
             if (!on) { State.awaitingUntil = 0; State.pendingIntent = null; }
             refresh();
@@ -143,10 +147,14 @@ public class MainActivity extends Activity {
         autoCard.addView(autoHint);
         root.addView(autoCard, lp(-1, -2, 28));
 
-        root.addView(wideButton("① 알림 접근 권한 열기",
-                v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))), lp(-1, -2, 20));
-        root.addView(wideButton("② 접근성 권한 열기",
-                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))), lp(-1, -2, 12));
+        root.addView(wideButton("① 알림 접근 권한 열기", v -> openNotifAccess()), lp(-1, -2, 20));
+        root.addView(wideButton("② 접근성 권한 열기", v -> openA11y()), lp(-1, -2, 12));
+        root.addView(wideButton("③ 배터리 제한 없음으로 설정", v -> openBattery()), lp(-1, -2, 12));
+        TextView batHint = new TextView(this);
+        batHint.setText("삼성폰은 설정 → 배터리 → 백그라운드 사용 한도에서 '절전 예외 앱'에 후추 가격봇도 넣어 주세요");
+        batHint.setTextSize(13);
+        batHint.setTextColor(0xFF999999);
+        root.addView(batHint, lp(-1, -2, 6));
 
         TextView logTitle = new TextView(this);
         logTitle.setText("로그");
@@ -170,10 +178,59 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); refresh(); }
 
-    private void refresh() {
+    // ---------- 권한 ----------
+    private boolean hasNotif() {
         String listeners = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        boolean notif = listeners != null && listeners.contains(new ComponentName(this, NotifService.class).flattenToString());
-        boolean a11y = A11yService.instance != null;
+        return listeners != null && listeners.contains(new ComponentName(this, NotifService.class).flattenToString());
+    }
+
+    private boolean hasA11y() {
+        if (A11yService.instance != null) return true;
+        String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return s != null && s.contains(new ComponentName(this, A11yService.class).flattenToString());
+    }
+
+    private boolean hasBattery() {
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** 첫 번째로 빠진 권한 설정을 연다. 열었으면 true */
+    private boolean openFirstMissing() {
+        if (!hasNotif()) { State.log("먼저 알림 접근 권한을 켜 주세요"); openNotifAccess(); return true; }
+        if (!hasA11y()) { State.log("먼저 접근성 권한을 켜 주세요"); openA11y(); return true; }
+        if (!hasBattery()) { State.log("배터리 제한 없음으로 바꿔 주세요"); openBattery(); return true; }
+        return false;
+    }
+
+    private boolean tryStart(Intent i) {
+        try { startActivity(i); return true; } catch (Exception e) { return false; }
+    }
+
+    private void openNotifAccess() {
+        Intent d = new Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS")   // 안드로이드 11+: 우리 앱 화면으로 바로
+                .putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME",
+                        new ComponentName(this, NotifService.class).flattenToString());
+        if (!tryStart(d)) tryStart(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+    }
+
+    private void openA11y() {
+        Intent d = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")          // 지원하는 폰은 우리 서비스 화면으로 바로
+                .putExtra(Intent.EXTRA_COMPONENT_NAME, new ComponentName(this, A11yService.class).flattenToString());
+        if (!tryStart(d)) tryStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        State.log("설치된 앱 → 후추 가격봇 (토스 가격 읽기)를 켜 주세요");
+    }
+
+    private void openBattery() {
+        if (hasBattery()) { State.log("배터리 제한 없음 이미 켜져 있어요"); tryStart(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); return; }
+        Intent req = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()));
+        if (!tryStart(req)) tryStart(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+    }
+
+    private void refresh() {
+        boolean notif = hasNotif();
+        boolean a11y = hasA11y();
+        boolean battery = hasBattery();
         boolean slack = !State.cfg(this, "SLACK_BOT_TOKEN").isEmpty();
         boolean on = State.running(this);
 
@@ -187,6 +244,7 @@ public class MainActivity extends Activity {
         status.setText(on ? (State.auto(this) ? "🟢 실행 중 · 자동" : "🟢 실행 중 · 확인 팝업") : "⚪ 중지됨");
         setChip(chipNotif, "알림", notif);
         setChip(chipA11y, "접근성", a11y);
+        setChip(chipBattery, "배터리", battery);
         setChip(chipSlack, "Slack", slack);
         if (auto.isChecked() != State.auto(this)) auto.setChecked(State.auto(this));
         String t = State.logText();
