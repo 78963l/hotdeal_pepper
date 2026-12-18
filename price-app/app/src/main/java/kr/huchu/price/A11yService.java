@@ -29,16 +29,36 @@ public class A11yService extends AccessibilityService {
     @Override public void onInterrupt() { }
     @Override public void onDestroy() { instance = null; super.onDestroy(); }
 
-    /** 푸시를 연 직후 호출. 직접 열기가 막혔으면 알림창에서 눌러 본다. */
+    private static volatile long tossSeenAt = 0;   // 토스 화면 이벤트를 마지막으로 본 시각
+    private long openedAt = 0;
+
+    /**
+     * 푸시를 연 직후 호출.
+     * - 열기 요청이 성공했으면 토스가 뜰 때까지(로딩·지문 인증 포함) 최대 10초 기다리고,
+     *   그동안 토스 화면이 한 번이라도 보이면 알림창은 건드리지 않는다.
+     * - 열기 요청 자체가 실패했거나 10초 동안 토스가 전혀 안 떴을 때만 알림창에서 눌러 본다.
+     */
     void afterPush(boolean opened) {
+        openedAt = System.currentTimeMillis();
+        if (!opened) { h.postDelayed(this::fallbackToShade, 300); return; }
         h.postDelayed(() -> {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            String pkg = root != null && root.getPackageName() != null ? root.getPackageName().toString() : "";
-            if (pkg.equals(NotifService.TOSS)) return;            // 이미 토스가 열림
-            State.log("알림창에서 푸시 누르기 시도");
-            performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
-            h.postDelayed(this::clickShareNotif, 1200);
-        }, opened ? 2500 : 300);
+            if (tossSeenAt >= openedAt || isTossFront()) return;     // 토스가 떴음 → 정상
+            if (System.currentTimeMillis() > State.awaitingUntil) return;
+            State.log("10초 동안 토스가 안 떠서 알림창에서 찾아볼게요");
+            fallbackToShade();
+        }, 10_000);
+    }
+
+    private boolean isTossFront() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        return root != null && root.getPackageName() != null && NotifService.TOSS.equals(root.getPackageName().toString());
+    }
+
+    private void fallbackToShade() {
+        if (isTossFront()) return;
+        State.log("알림창에서 푸시 누르기 시도");
+        performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+        h.postDelayed(this::clickShareNotif, 1200);
     }
 
     private void clickShareNotif() {
@@ -59,6 +79,7 @@ public class A11yService extends AccessibilityService {
         if (System.currentTimeMillis() > State.awaitingUntil || !State.running(this)) return;
         CharSequence p = e.getPackageName();
         if (p == null || !NotifService.TOSS.equals(p.toString())) return;
+        tossSeenAt = System.currentTimeMillis();
         h.removeCallbacks(scanTask);
         h.postDelayed(scanTask, 700);
     }

@@ -5,5 +5,5 @@ app/build/
 local.properties
 app/src/main/assets/config.properties
 slack.env
-build_log.txt
+build_log*.txt
 env.txt

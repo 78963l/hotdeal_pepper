@@ -62,9 +62,13 @@ Say "빌드 완료: $apk"
 
 # 5) 본폰에 설치
 $adb = "$sdk\platform-tools\adb.exe"
+# adb 서버를 따로 띄워서 이 로그 파일 핸들을 물려받지 않게 함
+Start-Process -FilePath $adb -ArgumentList "start-server" -WindowStyle Hidden
+Start-Sleep -Seconds 3
 $devs = & $adb devices | Select-String "\tdevice$" | ForEach-Object { ($_ -split "\t")[0] }
 Say "연결된 폰: $($devs -join ', ')"
 $target = $devs | Where-Object { $_ -eq "RFKL901BMQZ" } | Select-Object -First 1
 if (-not $target) { throw "본폰(RFKL901BMQZ)이 연결돼 있지 않아요" }
 & $adb -s $target install -r $apk
+if ($LASTEXITCODE -ne 0) { throw "설치 실패 (위 adb 메시지 확인)" }
 Say "설치 끝"
