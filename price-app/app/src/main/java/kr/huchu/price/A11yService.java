@@ -20,7 +20,8 @@ import java.util.regex.Pattern;
 public class A11yService extends AccessibilityService {
     static volatile A11yService instance;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private final Runnable scanTask = this::scan;
+    private volatile boolean scanPending = false;
+    private final Runnable scanTask = () -> { scanPending = false; scan(); };
     private static final Pattern WON = Pattern.compile("^([\\d,]+)원$");
     private static final Pattern UNIT = Pattern.compile("^(.+당\\s*[\\d,]+원)$");
     private static final Pattern PCT = Pattern.compile("(\\d+)%");
@@ -95,8 +96,8 @@ public class A11yService extends AccessibilityService {
         CharSequence p = e.getPackageName();
         if (p == null || !NotifService.TOSS.equals(p.toString())) return;
         tossSeenAt = System.currentTimeMillis();
-        h.removeCallbacks(scanTask);
-        h.postDelayed(scanTask, 700);
+        // 화면이 계속 바뀌어도(카운트다운·배너) 읽기를 미루지 않는다: 예약이 없을 때만 0.7초 뒤 한 번 읽기
+        if (!scanPending) { scanPending = true; h.postDelayed(scanTask, 700); }
     }
 
     private static class N { String text, desc; Rect r = new Rect(); }
