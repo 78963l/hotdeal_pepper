@@ -31,6 +31,7 @@ public class A11yService extends AccessibilityService {
 
     private static volatile long tossSeenAt = 0;   // 토스 화면 이벤트를 마지막으로 본 시각
     private long openedAt = 0;
+    private boolean dumped = false;   // 상품명을 못 찾을 때 화면 글자를 한 번만 로그로 남김
 
     /**
      * 푸시를 연 직후 호출.
@@ -42,15 +43,8 @@ public class A11yService extends AccessibilityService {
 
     void afterPush(boolean opened, boolean retried) {
         openedAt = System.currentTimeMillis();
+        dumped = false;   // (토스 홈 감지 후 다시 열기는 상품 화면을 홈으로 착각해 무한 반복돼서 뺌)
         if (!opened) { h.postDelayed(this::fallbackToShade, 300); return; }
-        // 토스가 이미 켜져 있으면(토스뱅크 화면 등) 푸시가 상품 대신 토스 홈으로 열릴 때가 있다.
-        // 8초 안에 상품 화면이 안 나오고 토스만 떠 있으면, 토스를 뒤로가기로 완전히 닫고 같은 푸시를 한 번 더 연다.
-        if (!retried) h.postDelayed(() -> {
-            if (System.currentTimeMillis() > State.awaitingUntil) return;   // 이미 가격을 읽음
-            if (State.productSeenAt >= openedAt || !isTossFront()) return;
-            State.log("토스 홈으로 열렸어요 → 토스를 닫고 다시 열게요");
-            closeTossThenReopen(0);
-        }, 8_000);
         h.postDelayed(() -> {
             if (tossSeenAt >= openedAt || isTossFront()) return;     // 토스가 떴음 → 정상
             if (System.currentTimeMillis() > State.awaitingUntil) return;
@@ -134,7 +128,21 @@ public class A11yService extends AccessibilityService {
             if (pct == null && x.desc.startsWith("할인율")) { Matcher m = PCT.matcher(x.desc); if (m.find()) pct = Integer.parseInt(m.group(1)); }
             if (orig == null && x.desc.startsWith("원가")) { try { orig = num(x.desc); origY = x.r.top; } catch (Exception ignored) { } }
         }
-        if (name == null) return;                                   // 아직 상품 화면 아님 (인증 중 등)
+        if (name == null) {                                         // 아직 상품 화면 아님 (인증 중 등)
+            if (!dumped && System.currentTimeMillis() - openedAt > 5_000) {   // 5초 넘게 못 찾으면 화면 글자를 남겨 원인 파악
+                dumped = true;
+                StringBuilder sb = new StringBuilder();
+                int k = 0;
+                for (N x : ns) {
+                    String v = !x.desc.isEmpty() ? "[" + x.desc + "]" : x.text;
+                    if (v.length() > 30) v = v.substring(0, 30);
+                    sb.append(v).append(" | ");
+                    if (++k >= 15) break;
+                }
+                State.log("상품명을 못 찾음. 화면 글자: " + sb);
+            }
+            return;
+        }
         State.productSeenAt = System.currentTimeMillis();
         for (N x : ns) {                                            // 판매가: 원가 아래쪽 첫 '0,000원' (원가 라벨이 아닌 것)
             Matcher m = WON.matcher(x.text);
