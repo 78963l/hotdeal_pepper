@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .config import cfg
 from .scoring import Scored, deal_ends_today
+from .unit_price import analyze as _unit_analyze, line as _unit_line
 
 DISCLOSURE = "✱ 이 포스팅은 토스쇼핑 쉐어링크 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다."
 FOOTER = "※ 가격·혜택은 게시 후 변동될 수 있습니다."
@@ -40,6 +41,9 @@ def product_post(sc: Scored, memo: str = "") -> str:
             lines.append(f"└ 💰 평소가 {_about(it.original_price)}")
         rate = f" ({it.discount_rate}%↓)" if it.discount_rate else ""
         lines.append(f"└ {chili} 핫딜가 {_won(it.price)}{rate}")
+        unit = _unit_line(_unit_analyze(it.name, it.price))   # 묶음 상품이면 개당 가격
+        if unit:
+            lines.append(f"└ {unit}")
         why = getattr(it, "ai_reason", "") or (getattr(it, "low_label", "") or ("30일 최저가" if it.lowest_30d else "")).replace("📉 ", "")
         if why:
             lines.append(f"└ 🤖 AI 분석 · {why}")
