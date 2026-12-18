@@ -13,7 +13,20 @@ import android.service.notification.StatusBarNotification;
 /** 토스 '쉐어링크 상품' 푸시를 감지. 자동 모드면 바로 열고, 아니면 확인 팝업을 띄운다. */
 public class NotifService extends NotificationListenerService {
     static final String TOSS = "viva.republica.toss";
+    static volatile NotifService instance;
     private static String lastLabel = "";
+
+    @Override public void onListenerConnected() { instance = this; }
+    @Override public void onListenerDisconnected() { instance = null; }
+
+    /** 가격을 Slack에 보낸 뒤 처리한 토스 푸시를 알림창에서 지운다. */
+    static void clearPush() {
+        String k = State.pushKey;
+        NotifService s = instance;
+        if (k == null || s == null) return;
+        try { s.cancelNotification(k); State.pushKey = null; State.log("처리한 토스 알림 지움"); }
+        catch (Exception e) { State.log("알림 지우기 실패: " + e.getMessage()); }
+    }
     private static long lastAt = 0;
 
     @Override
@@ -29,6 +42,7 @@ public class NotifService extends NotificationListenerService {
         if (label.equals(lastLabel) && now - lastAt < 8000) return;   // 같은 푸시가 연달아 갱신될 때 한 번만
         lastLabel = label; lastAt = now;
         State.log("푸시 감지: " + label);
+        State.pushKey = sbn.getKey();
         if (State.auto(this)) { open(this, n.contentIntent); return; }
         State.pendingIntent = n.contentIntent;
         State.pendingTitle = label;

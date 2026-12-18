@@ -163,6 +163,9 @@ public class A11yService extends AccessibilityService {
             String res;
             try { res = Slack.postPrice(this, fName, fSale, fOrig, fUnit); } catch (Exception ex) { res = "Slack 오류: " + ex.getMessage(); }
             State.log(res);
+            if (res.contains("완료") || res.contains("전송")) {          // Slack에 잘 올라갔으면 그 토스 푸시는 지움
+                if (!res.startsWith("전송 실패")) NotifService.clearPush();
+            }
         }).start();
         h.postDelayed(() -> performGlobalAction(GLOBAL_ACTION_HOME), 800);   // 토스 화면 닫기
     }
