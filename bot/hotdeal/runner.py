@@ -221,26 +221,34 @@ def precheck_prices(api, pool: list) -> "Scored | None":
         except Exception as e:
             log(f"링크 발급 실패, 후보 제외: {it.name}: {e}")
             continue
-        log(f"가격 비교 후보: {it.name}")
-        try:
-            log(f"토스 앱 가격보기 푸시 {'전송' if sharelink.send_price_push(it.taca_item_id) else '실패'}")
-        except Exception as e:
-            log(f"토스 푸시 오류: {e}")
-        try:
-            extra = "(⏳오늘 자정 마감)" if deal_ends_today(it) else ""
-            p = slack.ask_price(it.name, it.short_url, c.spice, extra, wait_min=cfg.precheck_wait_min, confirm=False)
-        except Exception as e:
-            log(f"Slack 오류: {e}")
-            p = None
-        ts = slack.last_ts
-        if not p:
-            continue
-        sale, orig = p
-        it.price, it.original_price, it.unit_text = sale, orig, slack.last_unit
+        with store.db() as con:
+            cached = store.recent_price(con, it.taca_item_id, cfg.price_cache_hours)
+        if cached:                                   # 최근에 받은 가격이 있으면 Slack에 다시 묻지 않음
+            sale, orig, unit = cached
+            ts = None
+            log(f"가격 비교 후보(최근 가격 재사용): {it.name}")
+        else:
+            log(f"가격 비교 후보: {it.name}")
+            try:
+                log(f"토스 앱 가격보기 푸시 {'전송' if sharelink.send_price_push(it.taca_item_id) else '실패'}")
+            except Exception as e:
+                log(f"토스 푸시 오류: {e}")
+            try:
+                extra = "(⏳오늘 자정 마감)" if deal_ends_today(it) else ""
+                p = slack.ask_price(it.name, it.short_url, c.spice, extra, wait_min=cfg.precheck_wait_min, confirm=False)
+            except Exception as e:
+                log(f"Slack 오류: {e}")
+                p = None
+            ts = slack.last_ts
+            if not p:
+                continue
+            (sale, orig), unit = p, slack.last_unit
+        it.price, it.original_price, it.unit_text = sale, orig, unit
         it.discount_rate = round((1 - sale / orig) * 100) if orig and orig > sale else 0
         label, bonus = _own_lows(it.taca_item_id, sale)
-        with store.db() as con:
-            store.add_price(con, it.taca_item_id, sale, orig)
+        if not cached:
+            with store.db() as con:
+                store.add_price(con, it.taca_item_id, sale, orig, unit)
         it.low_label = label
         sc = score(it)
         sc.score += bonus + (15 if it.commission == 5 else 0)
@@ -253,6 +261,8 @@ def precheck_prices(api, pool: list) -> "Scored | None":
     win = got[0][0]
     win.item.ai_reason = _ai_reason(win.item, len(got), got)
     for sc, ts in got:
+        if not ts:                                   # 재사용한 가격은 Slack 스레드가 없음
+            continue
         try:
             if sc is win:
                 slack.post(f"🏆 이걸로 올려요 · {sc.item.discount_rate}%↓ {sc.item.low_label}".strip(), ts)

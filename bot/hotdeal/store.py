@@ -33,6 +33,8 @@ def db():
     for c, t in EXTRA_COLS.items():
         if c not in have:
             con.execute(f"ALTER TABLE posts ADD COLUMN {c} {t}")
+    if "unit" not in {r["name"] for r in con.execute("PRAGMA table_info(price_history)")}:
+        con.execute("ALTER TABLE price_history ADD COLUMN unit TEXT")
     try:
         yield con
         con.commit()
@@ -121,10 +123,18 @@ def last_sent_at(con) -> datetime | None:
     return datetime.fromisoformat(r["at"]) if r else None
 
 
-def add_price(con, tid: int, price: int, original_price: int | None) -> None:
+def add_price(con, tid: int, price: int, original_price: int | None, unit: str = "") -> None:
     """본폰 앱(또는 수동)으로 확인한 가격을 기록. 7·14·30일 최저가 계산에 쓴다."""
-    con.execute("INSERT INTO price_history(taca_item_id, at, price, original_price) VALUES(?,?,?,?)",
-                (tid, now().isoformat(), price, original_price))
+    con.execute("INSERT INTO price_history(taca_item_id, at, price, original_price, unit) VALUES(?,?,?,?,?)",
+                (tid, now().isoformat(), price, original_price, unit))
+
+
+def recent_price(con, tid: int, hours: int):
+    """최근 N시간 안에 받은 가격이 있으면 (판매가, 정가, 단위). 같은 상품을 Slack에 다시 묻지 않으려고."""
+    since = (now() - timedelta(hours=hours)).isoformat()
+    r = con.execute("SELECT price, original_price, unit FROM price_history WHERE taca_item_id=? AND at>=? "
+                    "ORDER BY at DESC LIMIT 1", (tid, since)).fetchone()
+    return (r["price"], r["original_price"], r["unit"] or "") if r else None
 
 
 def history_low(con, tid: int, days: int) -> tuple[int | None, int, str | None]:

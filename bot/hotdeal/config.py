@@ -55,6 +55,7 @@ class Cfg:
     slack_wait_min: int = _i("SLACK_WAIT_MINUTES", 7)
     precheck_n: int = _i("PRICE_PRECHECK", 3)            # 가격을 먼저 확인해 볼 후보 수
     precheck_wait_min: int = _i("PRICE_PRECHECK_WAIT", 3)  # 후보 하나당 가격 답장 대기(분)
+    price_cache_hours: int = _i("PRICE_CACHE_HOURS", 3)   # 이 시간 안에 가격을 받은 상품은 Slack에 다시 묻지 않음
 
     # 발송 규칙
     quiet_start: int = _i("QUIET_START_HOUR", 0)    # 00시(자정)부터
